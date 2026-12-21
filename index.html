@@ -25,8 +25,8 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,sans-serif;padding-bottom:70px}
 main{max-width:600px;margin:0 auto;padding:12px}
 h1{font-size:20px;margin:6px 0 12px}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
-nav button{flex:1;padding:14px 0;border:0;background:none;color:var(--mu);font-size:15px}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:60;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;padding:14px 0;border:0;background:none;color:var(--mu);font-size:15px;cursor:pointer}
 nav button.on{color:var(--ac);font-weight:700}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
 input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;margin-bottom:8px}
@@ -51,6 +51,7 @@ details.meal-card summary::-webkit-details-marker{display:none}
 .pick-btn{flex:1;text-align:left;background:var(--bg);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px 12px;font:inherit;cursor:pointer}
 .pick-btn.empty{color:var(--mu)}
 .modal-bg{position:fixed;inset:0;background:rgba(4,3,24,.78);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.modal-bg.hide{display:none}
 .modal-sheet{width:100%;max-width:600px;max-height:84vh;background:var(--card);border:1px solid var(--bd);border-radius:16px 16px 0 0;padding:14px;display:flex;flex-direction:column;gap:8px}
 .modal-list{overflow:auto;display:flex;flex-direction:column;gap:6px;padding-bottom:8px}
 .pick-item{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:10px;text-align:left;color:var(--tx);font:inherit;cursor:pointer}
@@ -336,7 +337,7 @@ function nav(){
  var n=document.getElementById("nav");n.innerHTML="";
  [["repas","Repas"],["plan","Planning"],["frigo","Frigo"],["hasard","🎲 Hasard"]].forEach(function(t){
   var b=document.createElement("button");b.textContent=t[1];b.className=tab==t[0]?"on":"";
-  b.onclick=function(){tab=t[0];render()};n.appendChild(b)});
+  b.onclick=function(){closePicker();tab=t[0];render()};n.appendChild(b)});
 }
 
 function resetForm(){
@@ -544,12 +545,12 @@ function openPicker(dayIdx){
   document.getElementById("pickerSearch").value="";
   document.getElementById("pickerOk").checked=pickerOk;
   renderPickerList();
-  modal.className="modal-bg";
+  modal.classList.remove("hide");
   setTimeout(function(){document.getElementById("pickerSearch").focus()},20);
 }
 function closePicker(){
   pickerDay=-1;
-  document.getElementById("pickerModal").className="modal-bg hide";
+  document.getElementById("pickerModal").classList.add("hide");
 }
 function renderPickerList(){
   var quickEl=document.getElementById("pickerQuick");
@@ -771,6 +772,7 @@ function render(){
 
 document.getElementById("pickerClose").onclick=closePicker;
 document.getElementById("pickerModal").onclick=function(ev){if(ev.target===this)closePicker()};
+document.addEventListener("keydown",function(ev){if(ev.key==="Escape")closePicker()});
 document.getElementById("pickerSearch").oninput=function(){pickerSearch=this.value;renderPickerList()};
 document.getElementById("pickerCat").onchange=function(){pickerCat=this.value;renderPickerList()};
 document.getElementById("pickerOk").onchange=function(){pickerOk=this.checked;renderPickerList()};
