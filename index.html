@@ -46,7 +46,7 @@ button.s{background:none;border:1px solid var(--bd);color:var(--tx);border-radiu
 </main>
 <nav id="nav"></nav>
 <script>
-const API_URL = "https://script.google.com/macros/s/AKfycbwGfINd8W4USpA-PRkgfkUhpgGO1aoqQD3fSQ_kGtBmM9qKWCxl9jVhUlUimlK0EoJG/exec"; // <-- Colle ton URL Apps Script ici
+const API_URL = "https://script.google.com/macros/s/AKfycbwGfINd8W4USpA-PRkgfkUhpgGO1aoqQD3fSQ_kGtBmM9qKWCxl9jVhUlUimlK0EoJG/exec";
 var KEY="repas-v1",JOURS=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
 var DEFAULT_CATS=["Rapide","Végé","Viande","Poisson","Féculents","Mijoté"];
 var FREQS=[
@@ -68,6 +68,61 @@ var D={
   updatedAt:0
 };
 
+function stripAccents(s){
+  return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+}
+function ingKey(raw){
+  var s=stripAccents(String(raw||"").toLowerCase()).replace(/\s+/g," ").trim();
+  if(!s)return"";
+  if(s==="oeuf"||s==="oeufs")return"oeuf";
+  // Singulier simple pour les mots courants (évite de casser "riz", "couscous", "ananas", "mais")
+  if(s.length>4&&!/(us|is|as|os|ox)$/.test(s)){
+    if(/aux$/.test(s))s=s.replace(/aux$/,"al");
+    else if(/eux$/.test(s))s=s.replace(/eux$/,"eu");
+    else if(/s$/.test(s))s=s.replace(/s$/,"");
+  }
+  return s;
+}
+function buildIngDict(){
+  var counts={},display={};
+  function register(raw){
+    var k=ingKey(raw);
+    if(!k)return;
+    var clean=String(raw||"").replace(/\s+/g," ").trim().toLowerCase();
+    if(!clean)return;
+    counts[k]=counts[k]||{};
+    counts[k][clean]=(counts[k][clean]||0)+1;
+  }
+  D.meals.forEach(function(m){(m.i||[]).forEach(register)});
+  (D.fridge||[]).forEach(register);
+  Object.keys(counts).forEach(function(k){
+    var entries=Object.keys(counts[k]).sort(function(a,b){
+      if(counts[k][b]!==counts[k][a])return counts[k][b]-counts[k][a];
+      // Préfère "œufs" si présent, sinon forme la plus courte
+      if(k==="oeuf"){
+        if(a==="œufs")return -1;
+        if(b==="œufs")return 1;
+      }
+      return a.length-b.length;
+    });
+    display[k]=entries[0];
+  });
+  return display;
+}
+function fridgeKeys(){
+  var set={};
+  (D.fridge||[]).forEach(function(x){var k=ingKey(x);if(k)set[k]=1});
+  return set;
+}
+function normalizeFridge(){
+  var dict=buildIngDict(),seen={},out=[];
+  (D.fridge||[]).forEach(function(x){
+    var k=ingKey(x);
+    if(k&&!seen[k]){seen[k]=1;out.push(dict[k]||k)}
+  });
+  D.fridge=out;
+}
+
 function currentSeason(){
   var m=new Date().getMonth()+1;
   if(m>=6&&m<=9)return"Été";
@@ -81,6 +136,13 @@ function freqObj(id){
 function normalizeMeal(m){
   if(!m||typeof m!=="object")return{n:"Repas",i:[],c:[],freq:"normal",season:"Toute l'année"};
   if(!Array.isArray(m.i))m.i=[];
+  var seen={},cleanI=[];
+  m.i.forEach(function(x){
+    var t=String(x||"").replace(/\s+/g," ").trim().toLowerCase();
+    var k=ingKey(t);
+    if(k&&!seen[k]){seen[k]=1;cleanI.push(t)}
+  });
+  m.i=cleanI;
   if(!Array.isArray(m.c))m.c=[];
   if(!FREQS.some(function(f){return f.id===m.freq}))m.freq="normal";
   if(SEASONS.indexOf(m.season)<0)m.season="Toute l'année";
@@ -94,6 +156,7 @@ function normalizeData(x){
   if(!x.plan||typeof x.plan!=="object")x.plan={};
   if(!Array.isArray(x.fridge))x.fridge=[];
   if(typeof x.updatedAt!=="number")x.updatedAt=0;
+  normalizeFridge.call(x);
   return x;
 }
 
@@ -168,8 +231,12 @@ async function pushRemote(){
 
 function save(){pushRemote()}
 function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
-function norm(t){return t.trim().toLowerCase()}
-function allIngs(){var o={};D.meals.forEach(function(m){m.i.forEach(function(x){o[x]=1})});return Object.keys(o).sort()}
+function norm(t){return t.replace(/\s+/g," ").trim().toLowerCase()}
+
+function allIngs(){
+  var dict=buildIngDict();
+  return Object.keys(dict).map(function(k){return{key:k,label:dict[k]}}).sort(function(a,b){return a.label.localeCompare(b.label,"fr")});
+}
 
 function nav(){
  var n=document.getElementById("nav");n.innerHTML="";
@@ -197,10 +264,14 @@ function renderRepas(){
  document.getElementById("nf").onchange=function(){ef=this.value};
  document.getElementById("ns").onchange=function(){es=this.value};
  document.getElementById("add").onclick=function(){
-  var n=document.getElementById("nn").value.trim(),i=document.getElementById("ni").value.split(",").map(norm).filter(Boolean);
+  var n=document.getElementById("nn").value.trim();
+  var rawList=document.getElementById("ni").value.split(",").map(norm).filter(Boolean);
+  var seen={},i=[];
+  rawList.forEach(function(x){var k=ingKey(x);if(k&&!seen[k]){seen[k]=1;i.push(x)}});
   if(!n)return;
   var m={n:n,i:i,c:ec.slice(),freq:ef,season:es};
   if(edit>=0)D.meals[edit]=m;else D.meals.push(m);
+  normalizeFridge();
   edit=-1;ec=[];ef="normal";es="Toute l'année";save();render();
  };
  var c=document.getElementById("can");if(c)c.onclick=function(){edit=-1;ec=[];ef="normal";es="Toute l'année";render()};
@@ -242,20 +313,46 @@ function renderPlan(){
  var h='<h1>Planning de la semaine</h1>';
  JOURS.forEach(function(j,k){
   h+='<div class="card"><div class="mu">'+j+'</div><select data-j="'+k+'"><option value="">—</option>'+D.meals.map(function(m,x){return'<option value="'+x+'"'+(D.plan[k]===x?" selected":"")+'>'+esc(m.n)+'</option>'}).join("")+'</select></div>'});
- var need={};Object.keys(D.plan).forEach(function(d){var m=D.meals[D.plan[d]];if(m)m.i.forEach(function(x){need[x]=(need[x]||0)+1})});
- var list=Object.keys(need).sort();
- h+='<div class="card"><b>Liste de courses</b>'+(list.length?'<div class="chips" style="margin-top:8px">'+list.map(function(x){var have=D.fridge.indexOf(x)>=0;return'<span class="chip" style="'+(have?"opacity:.45;text-decoration:line-through":"")+'">'+esc(x)+(need[x]>1?" ×"+need[x]:"")+'</span>'}).join("")+'</div><p class="mu">Barré = déjà dans ton frigo.</p>':'<p class="mu">Choisis des repas pour la voir.</p>')+'</div>';
+ var dict=buildIngDict(),haveSet=fridgeKeys(),need={};
+ Object.keys(D.plan).forEach(function(d){
+  var m=D.meals[D.plan[d]];
+  if(m)(m.i||[]).forEach(function(x){
+    var k=ingKey(x);
+    if(k)need[k]=(need[k]||0)+1;
+  });
+ });
+ var keys=Object.keys(need).sort(function(a,b){return (dict[a]||a).localeCompare(dict[b]||b,"fr")});
+ h+='<div class="card"><b>Liste de courses</b>'+(keys.length?'<div class="chips" style="margin-top:8px">'+keys.map(function(k){var have=!!haveSet[k],label=dict[k]||k;return'<span class="chip" style="'+(have?"opacity:.45;text-decoration:line-through":"")+'">'+esc(label)+(need[k]>1?" ×"+need[k]:"")+'</span>'}).join("")+'</div><p class="mu">Barré = déjà dans ton frigo (variantes regroupées).</p>':'<p class="mu">Choisis des repas pour la voir.</p>')+'</div>';
  var el=document.getElementById("t-plan");el.innerHTML=h;
  el.querySelectorAll("select").forEach(function(s){s.onchange=function(){if(s.value==="")delete D.plan[s.dataset.j];else D.plan[s.dataset.j]=+s.value;save();renderPlan()}});
 }
 
 function renderFrigo(){
- var ings=allIngs();
- var h='<h1>Qu’est-ce que j’ai ?</h1><div class="card"><p class="mu" style="margin-top:0">Touche les ingrédients que tu as.</p><div class="chips">'+ings.map(function(x){return'<button class="chip'+(D.fridge.indexOf(x)>=0?" on":"")+'" data-x="'+esc(x)+'">'+esc(x)+'</button>'}).join("")+'</div></div>';
- var sc=D.meals.map(function(m){var miss=m.i.filter(function(x){return D.fridge.indexOf(x)<0});return{m:m,miss:miss,r:m.i.length?(m.i.length-miss.length)/m.i.length:0}}).sort(function(a,b){return b.r-a.r});
+ var ings=allIngs(),haveSet=fridgeKeys();
+ var h='<h1>Qu’est-ce que j’ai ?</h1><div class="card"><p class="mu" style="margin-top:0">Touche les ingrédients que tu as.</p><div class="chips">'+ings.map(function(item){var on=!!haveSet[item.key];return'<button class="chip'+(on?" on":"")+'" data-k="'+esc(item.key)+'" data-l="'+esc(item.label)+'">'+esc(item.label)+'</button>'}).join("")+'</div></div>';
+ var sc=D.meals.map(function(m){
+  var mealKeys={},missLabels=[];
+  (m.i||[]).forEach(function(x){
+    var k=ingKey(x);
+    if(k&&!mealKeys[k]){mealKeys[k]=1;if(!haveSet[k])missLabels.push(x)}
+  });
+  var total=Object.keys(mealKeys).length;
+  return{m:m,miss:missLabels,r:total?(total-missLabels.length)/total:0};
+ }).sort(function(a,b){return b.r-a.r});
  sc.forEach(function(s){h+='<div class="card"><div class="row"><b>'+esc(s.m.n)+'</b><span class="mu">'+Math.round(s.r*100)+" %</span></div>"+(s.miss.length?'<div class="miss">Il manque : '+s.miss.map(esc).join(", ")+'</div>':'<div style="color:var(--ac)">Tout est là ✓</div>')+'</div>'});
  var el=document.getElementById("t-frigo");el.innerHTML=h;
- el.querySelectorAll("[data-x]").forEach(function(b){b.onclick=function(){var x=b.dataset.x,k=D.fridge.indexOf(x);if(k>=0)D.fridge.splice(k,1);else D.fridge.push(x);save();renderFrigo()}});
+ el.querySelectorAll("[data-k]").forEach(function(b){b.onclick=function(){
+  var k=b.dataset.k,label=b.dataset.l;
+  var next=[];
+  var had=false;
+  (D.fridge||[]).forEach(function(x){
+    if(ingKey(x)===k)had=true;
+    else next.push(x);
+  });
+  if(!had)next.push(label);
+  D.fridge=next;
+  save();renderFrigo();
+ }});
 }
 
 var hf="",seasonMode="auto",pick=-1,onlyOk=false;
@@ -270,10 +367,11 @@ function mealWeight(m){
   return base*0.25;
 }
 function pool(){
+  var haveSet=fridgeKeys();
   return D.meals.map(function(m,k){return k}).filter(function(k){
     var m=D.meals[k];
     if(hf&&(m.c||[]).indexOf(hf)<0)return false;
-    if(onlyOk&&m.i.some(function(x){return D.fridge.indexOf(x)<0}))return false;
+    if(onlyOk&&(m.i||[]).some(function(x){var ik=ingKey(x);return ik&&!haveSet[ik]}))return false;
     return true;
   });
 }
