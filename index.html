@@ -48,6 +48,15 @@ details.meal-card summary{list-style:none;cursor:pointer}
 details.meal-card summary::-webkit-details-marker{display:none}
 .meal-body{margin-top:10px;padding-top:10px;border-top:1px solid var(--bd)}
 .recipe-notes{white-space:pre-wrap;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px;margin-top:6px;font-size:14px}
+.pick-btn{flex:1;text-align:left;background:var(--bg);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px 12px;font:inherit;cursor:pointer}
+.pick-btn.empty{color:var(--mu)}
+.modal-bg{position:fixed;inset:0;background:rgba(4,3,24,.78);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.modal-sheet{width:100%;max-width:600px;max-height:84vh;background:var(--card);border:1px solid var(--bd);border-radius:16px 16px 0 0;padding:14px;display:flex;flex-direction:column;gap:8px}
+.modal-list{overflow:auto;display:flex;flex-direction:column;gap:6px;padding-bottom:8px}
+.pick-item{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:10px;text-align:left;color:var(--tx);font:inherit;cursor:pointer}
+.pick-item.cur{border-color:var(--ac)}
+.quick-box{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:8px 10px}
+.quick-title{font-size:12px;color:var(--mu);margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -58,6 +67,21 @@ details.meal-card summary::-webkit-details-marker{display:none}
 <section id="t-frigo" class="hide"></section>
 <section id="t-hasard" class="hide"></section>
 </main>
+<div id="pickerModal" class="modal-bg hide" role="dialog" aria-modal="true">
+  <div class="modal-sheet">
+    <div class="row">
+      <b id="pickerTitle">Choisir un repas</b>
+      <button type="button" class="s" id="pickerClose">Fermer</button>
+    </div>
+    <input id="pickerSearch" placeholder="Rechercher un repas ou un ingrédient…">
+    <div class="grid2">
+      <select id="pickerCat"><option value="">Toutes catégories</option></select>
+      <label class="mu" style="display:flex;align-items:center;gap:6px;margin:0 0 8px"><input type="checkbox" id="pickerOk" style="width:auto;margin:0">Frigo OK</label>
+    </div>
+    <div id="pickerQuick"></div>
+    <div class="modal-list" id="pickerList"></div>
+  </div>
+</div>
 <nav id="nav"></nav>
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbwGfINd8W4USpA-PRkgfkUhpgGO1aoqQD3fSQ_kGtBmM9qKWCxl9jVhUlUimlK0EoJG/exec";
@@ -79,6 +103,7 @@ var D={
   cats:DEFAULT_CATS.slice(),
   plan:{},
   fridge:[],
+  history:[],
   updatedAt:0
 };
 
@@ -161,6 +186,57 @@ function normalizeMeal(m){
   if(typeof m.notes!=="string")m.notes="";
   return m;
 }
+function normalizeStats(x){
+  var maxIdx=x.meals.length-1;
+  var cleanHistory=[];
+  if(Array.isArray(x.history)){
+    x.history.forEach(function(week){
+      if(!week||!Array.isArray(week.meals))return;
+      var valid=week.meals.map(function(idx){return +idx}).filter(function(k){
+        return Number.isInteger(k)&&k>=0&&k<=maxIdx;
+      });
+      if(valid.length)cleanHistory.push({ts:+(week.ts)||0,meals:valid});
+    });
+  }
+  x.history=cleanHistory.slice(0,12);
+}
+function getUsageMap(){
+  var u={};
+  (D.history||[]).forEach(function(week){
+    (week.meals||[]).forEach(function(k){
+      if(D.meals[k])u[k]=(u[k]||0)+1;
+    });
+  });
+  return u;
+}
+function getRecentIndices(limit){
+  var out=[],seen={};
+  (D.history||[]).forEach(function(week){
+    (week.meals||[]).forEach(function(k){
+      if(D.meals[k]&&!seen[k]){seen[k]=1;out.push(k);}
+    });
+  });
+  return out.slice(0,limit||5);
+}
+function remapStatsAfterDelete(deletedIdx){
+  D.history=(D.history||[]).map(function(week){
+    return{
+      ts:week.ts,
+      meals:(week.meals||[]).filter(function(k){return k!==deletedIdx}).map(function(k){
+        return k>deletedIdx?k-1:k;
+      })
+    };
+  }).filter(function(week){return week.meals.length>0});
+}
+function topUsedIndices(limit){
+  var u=getUsageMap();
+  return Object.keys(u)
+    .map(function(k){return{k:+k,c:+u[k]}})
+    .filter(function(x){return D.meals[x.k]&&x.c>0})
+    .sort(function(a,b){return b.c-a.c})
+    .slice(0,limit||5)
+    .map(function(x){return x.k});
+}
 function normalizeData(x){
   if(!x||typeof x!=="object")return;
   if(!Array.isArray(x.meals))x.meals=[];
@@ -170,6 +246,7 @@ function normalizeData(x){
   if(!Array.isArray(x.fridge))x.fridge=[];
   if(typeof x.updatedAt!=="number")x.updatedAt=0;
   normalizeFridge.call(x);
+  normalizeStats(x);
   return x;
 }
 
@@ -180,6 +257,7 @@ var tab="repas",repasView="list",edit=-1,ec=[],ef="normal",es="Toute l'année",e
 var listSearch="",listCat="",listSeason="",listFreq="";
 var hCats=[],seasonMode="auto",pick=-1,onlyOk=false;
 var planSeasonMode="auto",planOnlyOk=false,planMsg="";
+var pickerDay=-1,pickerSearch="",pickerCat="",pickerOk=false;
 
 function getCats(){
   var seen={},out=[];
@@ -312,6 +390,7 @@ function renderRepasList(el){
   var cats=getFilterCats();
   var managed=getCats();
   var q=stripAccents(listSearch.toLowerCase().trim());
+  var usageMap=getUsageMap();
 
   var filtered=D.meals.map(function(m,k){return{m:m,k:k}}).filter(function(item){
     var m=item.m;
@@ -344,7 +423,9 @@ function renderRepasList(el){
     filtered.forEach(function(item){
       var m=item.m,k=item.k;
       var fr=freqObj(m.freq);
+      var uses=usageMap[k]||0;
       var meta=[fr.label,m.season||"Toute l'année"];
+      if(uses)meta.push(uses+"×");
       h+='<details class="card meal-card">';
       h+='<summary><div class="row"><b>'+esc(m.n)+'</b><span class="mu">'+(m.notes?'📖 ':'')+'▾</span></div>';
       h+='<div class="mu" style="margin-top:2px">⭐ '+esc(meta.join(" · "))+((m.c||[]).length?' · 🏷 '+m.c.map(esc).join(" · "):"")+'</div></summary>';
@@ -380,6 +461,7 @@ function renderRepasList(el){
     ev.stopPropagation();
     var k=+b.dataset.d;
     D.meals.splice(k,1);
+    remapStatsAfterDelete(k);
     Object.keys(D.plan).forEach(function(d){if(D.plan[d]==k)delete D.plan[d];else if(D.plan[d]>k)D.plan[d]--});
     save();render();
   }});
@@ -400,6 +482,7 @@ function renderRepasList(el){
     ec=ec.map(function(x){return x===oldName?next:x});
     hCats=hCats.map(function(x){return x===oldName?next:x});
     if(listCat===oldName)listCat=next;
+    if(pickerCat===oldName)pickerCat=next;
     save();render();
   }});
   el.querySelectorAll("[data-delcat]").forEach(function(b){b.onclick=function(){
@@ -408,6 +491,7 @@ function renderRepasList(el){
     ec=ec.filter(function(x){return x!==removed});
     hCats=hCats.filter(function(x){return x!==removed});
     if(listCat===removed)listCat="";
+    if(pickerCat===removed)pickerCat="";
     save();render();
   }});
   document.getElementById("rest").onclick=function(){try{var x=JSON.parse(document.getElementById("bk").value);if(x.meals){normalizeData(x);D=x;save();render()}}catch(e){}};
@@ -446,19 +530,112 @@ function planPool(){
   });
 }
 
+function openPicker(dayIdx){
+  pickerDay=dayIdx;
+  pickerSearch="";
+  pickerCat="";
+  pickerOk=planOnlyOk;
+  var modal=document.getElementById("pickerModal");
+  document.getElementById("pickerTitle").textContent="Choisir — "+JOURS[dayIdx];
+  var sel=document.getElementById("pickerCat");
+  var cats=getFilterCats();
+  sel.innerHTML='<option value="">Toutes catégories</option>'+cats.map(function(c){return'<option value="'+esc(c)+'">'+esc(c)+'</option>'}).join("");
+  sel.value=pickerCat;
+  document.getElementById("pickerSearch").value="";
+  document.getElementById("pickerOk").checked=pickerOk;
+  renderPickerList();
+  modal.className="modal-bg";
+  setTimeout(function(){document.getElementById("pickerSearch").focus()},20);
+}
+function closePicker(){
+  pickerDay=-1;
+  document.getElementById("pickerModal").className="modal-bg hide";
+}
+function renderPickerList(){
+  var quickEl=document.getElementById("pickerQuick");
+  var listEl=document.getElementById("pickerList");
+  var q=stripAccents(pickerSearch.toLowerCase().trim());
+  var haveSet=fridgeKeys();
+  var curMeal=D.plan[pickerDay];
+  var usageMap=getUsageMap();
+
+  var qh="";
+  if(!q&&!pickerCat&&!pickerOk){
+    var rec=getRecentIndices(5);
+    var top=topUsedIndices(5);
+    if(rec.length){
+      qh+='<div class="quick-box" style="margin-bottom:6px"><div class="quick-title">Récemment validés</div><div class="chips">'+rec.map(function(k){return'<button type="button" class="chip" data-pick="'+k+'">'+esc(D.meals[k].n)+'</button>'}).join("")+'</div></div>';
+    }
+    if(top.length){
+      qh+='<div class="quick-box"><div class="quick-title">Les plus souvent validés</div><div class="chips">'+top.map(function(k){var c=usageMap[k]||0;return'<button type="button" class="chip" data-pick="'+k+'">'+esc(D.meals[k].n)+' <span class="mu">('+c+'×)</span></button>'}).join("")+'</div></div>';
+    }
+  }
+  quickEl.innerHTML=qh;
+
+  var items=D.meals.map(function(m,k){return{m:m,k:k}}).filter(function(item){
+    var m=item.m;
+    if(pickerCat&&(m.c||[]).indexOf(pickerCat)<0)return false;
+    if(pickerOk&&(m.i||[]).some(function(x){var ik=ingKey(x);return ik&&!haveSet[ik]}))return false;
+    if(q){
+      var hay=stripAccents((m.n+" "+(m.i||[]).join(" ")+" "+(m.notes||"")).toLowerCase());
+      if(hay.indexOf(q)<0)return false;
+    }
+    return true;
+  });
+
+  var h='<button type="button" class="pick-item" data-pick="">— Aucun repas (vider le jour)</button>';
+  if(!items.length){
+    h+='<div class="mu" style="padding:8px">Aucun repas trouvé.</div>';
+  } else {
+    items.forEach(function(item){
+      var m=item.m,k=item.k;
+      var uses=usageMap[k]||0;
+      var meta=[freqObj(m.freq).label,m.season||"Toute l'année"].concat(m.c||[]);
+      if(uses)meta.push(uses+"×");
+      h+='<button type="button" class="pick-item'+(curMeal===k?" cur":"")+'" data-pick="'+k+'">';
+      h+='<div><b>'+esc(m.n)+'</b></div>';
+      h+='<div class="mu">'+esc(meta.join(" · "))+'</div>';
+      h+='</button>';
+    });
+  }
+  listEl.innerHTML=h;
+
+  function bindPick(container){
+    container.querySelectorAll("[data-pick]").forEach(function(b){b.onclick=function(){
+      var v=b.dataset.pick;
+      planMsg="";
+      if(v==="")delete D.plan[pickerDay];
+      else D.plan[pickerDay]=+v;
+      closePicker();
+      save();
+      renderPlan();
+    }});
+  }
+  bindPick(quickEl);
+  bindPick(listEl);
+}
+
 function renderPlan(){
  var p=planPool();
+ var histCount=(D.history||[]).length;
  var h='<h1>Planning de la semaine</h1>';
  h+='<div class="card">';
  h+='<div class="mu">Priorité saison (actuelle : '+esc(currentSeason())+')</div>';
  h+='<select id="psm">'+["auto","Été","Hiver","Toutes"].map(function(v){return'<option value="'+esc(v)+'"'+(planSeasonMode===v?" selected":"")+'>'+(v==="auto"?"Auto ("+currentSeason()+")":v)+'</option>'}).join("")+'</select>';
  h+='<label class="mu" style="display:block;margin:2px 0 10px"><input type="checkbox" id="pok" style="width:auto;margin:0 6px 0 0"'+(planOnlyOk?" checked":"")+'>Seulement ce que je peux faire avec mon frigo</label>';
- h+='<div class="chips"><button class="p" id="fill">Remplir jours vides</button><button class="s" id="genWeek">Générer la semaine</button><button class="s" id="clearPlan">Vider</button></div>';
- h+='<p class="mu" style="margin-bottom:0">'+p.length+' repas éligible'+(p.length>1?'s':'')+(planMsg?' · <span style="color:var(--wa)">'+esc(planMsg)+'</span>':'')+'</p>';
+ h+='<div class="chips"><button class="p" id="fill">Remplir jours vides</button><button class="s" id="genWeek">Générer la semaine</button><button class="s" id="clearPlan">Vider</button><button class="p alt" id="valWeek">✓ Valider la semaine</button></div>';
+ h+='<p class="mu" style="margin-bottom:0">'+p.length+' repas éligible'+(p.length>1?'s':'')+' · '+histCount+' semaine'+(histCount>1?'s':'')+' validée'+(histCount>1?'s':'')+(planMsg?' · <span style="color:var(--wa)">'+esc(planMsg)+'</span>':'')+'</p>';
  h+='</div>';
 
  JOURS.forEach(function(j,k){
-  h+='<div class="card"><div class="mu">'+j+'</div><select data-j="'+k+'"><option value="">—</option>'+D.meals.map(function(m,x){return'<option value="'+x+'"'+(D.plan[k]===x?" selected":"")+'>'+esc(m.n)+'</option>'}).join("")+'</select></div>'});
+  var idx=D.plan[k];
+  var m=(idx!==undefined&&D.meals[idx])?D.meals[idx]:null;
+  h+='<div class="card"><div class="mu" style="margin-bottom:6px">'+j+'</div><div class="row">';
+  h+='<button type="button" class="pick-btn'+(m?"":" empty")+'" data-open="'+k+'">'+(m?esc(m.n):"— Choisir un repas")+'</button>';
+  h+='<button type="button" class="s" data-rnd="'+k+'" title="Tirer au sort ce jour">🎲</button>';
+  if(m)h+='<button type="button" class="s" data-clr="'+k+'" title="Vider">×</button>';
+  h+='</div></div>';
+ });
 
  var dict=buildIngDict(),haveSet=fridgeKeys(),need={};
  Object.keys(D.plan).forEach(function(d){
@@ -490,7 +667,26 @@ function renderPlan(){
   D.plan=nextPlan;planMsg="";save();renderPlan();
  };
  document.getElementById("clearPlan").onclick=function(){D.plan={};planMsg="";save();renderPlan()};
- el.querySelectorAll("select").forEach(function(s){s.onchange=function(){planMsg="";if(s.value==="")delete D.plan[s.dataset.j];else D.plan[s.dataset.j]=+s.value;save();renderPlan()}});
+ document.getElementById("valWeek").onclick=function(){
+  var meals=Object.keys(D.plan).map(function(d){return +D.plan[d]}).filter(function(k){return D.meals[k]});
+  if(!meals.length){planMsg="Planning vide : rien à valider.";renderPlan();return}
+  D.history=D.history||[];
+  D.history.unshift({ts:Date.now(),meals:meals});
+  if(D.history.length>12)D.history=D.history.slice(0,12);
+  planMsg="Semaine enregistrée dans l'historique ✓";
+  save();renderPlan();
+ };
+ el.querySelectorAll("[data-open]").forEach(function(b){b.onclick=function(){openPicker(+b.dataset.open)}});
+ el.querySelectorAll("[data-rnd]").forEach(function(b){b.onclick=function(){
+  var k=+b.dataset.rnd,q=planPool();
+  if(!q.length){planMsg="Aucun repas éligible.";renderPlan();return}
+  var r=q.filter(function(x){return x!==D.plan[k]});
+  D.plan[k]=weightedRndFor(r.length?r:q,planSeasonMode);
+  planMsg="";save();renderPlan();
+ }});
+ el.querySelectorAll("[data-clr]").forEach(function(b){b.onclick=function(){
+  delete D.plan[+b.dataset.clr];planMsg="";save();renderPlan();
+ }});
 }
 
 function renderFrigo(){
@@ -561,13 +757,23 @@ function renderHasard(){
  document.getElementById("sm").onchange=function(){seasonMode=this.value;renderHasard()};
  document.getElementById("ok").onchange=function(){onlyOk=this.checked;pick=-1;renderHasard()};
  document.getElementById("go").onclick=function(){var q=pool();if(!q.length){pick=-2}else{var r=q.filter(function(k){return k!==pick});pick=weightedRndFor(r.length?r:q,seasonMode)}renderHasard()};
- var ap=document.getElementById("ap");if(ap)ap.onclick=function(){D.plan[+document.getElementById("dj").value]=pick;save();tab="plan";render()};
+ var ap=document.getElementById("ap");if(ap)ap.onclick=function(){
+  var day=+document.getElementById("dj").value;
+  D.plan[day]=pick;
+  save();tab="plan";render();
+ };
 }
 
 function render(){
  ["repas","plan","frigo","hasard"].forEach(function(t){document.getElementById("t-"+t).className=t==tab?"":"hide"});
  nav();if(tab=="repas")renderRepas();else if(tab=="plan")renderPlan();else if(tab=="frigo")renderFrigo();else renderHasard();
 }
+
+document.getElementById("pickerClose").onclick=closePicker;
+document.getElementById("pickerModal").onclick=function(ev){if(ev.target===this)closePicker()};
+document.getElementById("pickerSearch").oninput=function(){pickerSearch=this.value;renderPickerList()};
+document.getElementById("pickerCat").onchange=function(){pickerCat=this.value;renderPickerList()};
+document.getElementById("pickerOk").onchange=function(){pickerOk=this.checked;renderPickerList()};
 
 document.getElementById("syncBtn").onclick = pullRemote;
 document.addEventListener("visibilitychange", function(){ if(!document.hidden) pullRemote(); });
