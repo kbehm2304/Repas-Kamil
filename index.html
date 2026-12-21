@@ -28,6 +28,7 @@ button.s{background:none;border:1px solid var(--bd);color:var(--tx);border-radiu
 .chip{padding:6px 10px;border-radius:16px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:14px}
 .chip.on{background:var(--ac);color:var(--acx);border-color:var(--ac)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .miss{color:var(--wa);font-size:14px}
 .hide{display:none}
 #stbar{display:flex;justify-content:center;align-items:center;gap:8px;font-size:12px;padding:4px 0}
@@ -48,30 +49,58 @@ button.s{background:none;border:1px solid var(--bd);color:var(--tx);border-radiu
 const API_URL = "https://script.google.com/macros/s/AKfycbwGfINd8W4USpA-PRkgfkUhpgGO1aoqQD3fSQ_kGtBmM9qKWCxl9jVhUlUimlK0EoJG/exec"; // <-- Colle ton URL Apps Script ici
 var KEY="repas-v1",JOURS=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
 var DEFAULT_CATS=["Rapide","Végé","Viande","Poisson","Féculents","Mijoté"];
+var FREQS=[
+  {id:"frequent",label:"Fréquent",weight:4},
+  {id:"normal",label:"Normal",weight:2},
+  {id:"occasional",label:"Occasionnel",weight:1},
+  {id:"rare",label:"Rare",weight:0.4}
+];
+var SEASONS=["Toute l'année","Été","Hiver"];
 var D={
   meals:[
-    {n:"Pâtes tomate-basilic",i:["pâtes","tomates","basilic","ail"],c:["Rapide","Féculents"]},
-    {n:"Omelette aux champignons",i:["œufs","champignons","beurre"],c:["Rapide","Végé"]},
-    {n:"Riz sauté aux légumes",i:["riz","carottes","courgette","sauce soja","œufs"],c:["Végé"]}
+    {n:"Pâtes tomate-basilic",i:["pâtes","tomates","basilic","ail"],c:["Rapide","Féculents"],freq:"frequent",season:"Été"},
+    {n:"Omelette aux champignons",i:["œufs","champignons","beurre"],c:["Rapide","Végé"],freq:"normal",season:"Toute l'année"},
+    {n:"Riz sauté aux légumes",i:["riz","carottes","courgette","sauce soja","œufs"],c:["Végé"],freq:"normal",season:"Toute l'année"}
   ],
   cats:DEFAULT_CATS.slice(),
   plan:{},
   fridge:[],
   updatedAt:0
 };
+
+function currentSeason(){
+  var m=new Date().getMonth()+1;
+  if(m>=6&&m<=9)return"Été";
+  if(m===11||m===12||m<=3)return"Hiver";
+  return"Toute l'année";
+}
+function freqObj(id){
+  for(var i=0;i<FREQS.length;i++)if(FREQS[i].id===id)return FREQS[i];
+  return FREQS[1];
+}
+function normalizeMeal(m){
+  if(!m||typeof m!=="object")return{n:"Repas",i:[],c:[],freq:"normal",season:"Toute l'année"};
+  if(!Array.isArray(m.i))m.i=[];
+  if(!Array.isArray(m.c))m.c=[];
+  if(!FREQS.some(function(f){return f.id===m.freq}))m.freq="normal";
+  if(SEASONS.indexOf(m.season)<0)m.season="Toute l'année";
+  return m;
+}
 function normalizeData(x){
   if(!x||typeof x!=="object")return;
   if(!Array.isArray(x.meals))x.meals=[];
+  x.meals=x.meals.map(normalizeMeal);
   if(!Array.isArray(x.cats)||!x.cats.length)x.cats=DEFAULT_CATS.slice();
   if(!x.plan||typeof x.plan!=="object")x.plan={};
   if(!Array.isArray(x.fridge))x.fridge=[];
   if(typeof x.updatedAt!=="number")x.updatedAt=0;
   return x;
 }
+
 try{var s=localStorage.getItem(KEY);if(s){var parsed=JSON.parse(s);normalizeData(parsed);if(parsed&&parsed.meals)D=parsed}}catch(e){}
 normalizeData(D);
 
-var tab="repas",edit=-1,ec=[];
+var tab="repas",edit=-1,ec=[],ef="normal",es="Toute l'année";
 
 function getCats(){
   var seen={},out=[];
@@ -148,22 +177,38 @@ function nav(){
   var b=document.createElement("button");b.textContent=t[1];b.className=tab==t[0]?"on":"";
   b.onclick=function(){tab=t[0];render()};n.appendChild(b)});
 }
+
 function renderRepas(){
  var cats=getFilterCats();
  var managed=getCats();
- var h='<h1>Mes idées de repas</h1><div class="card"><input id="nn" placeholder="Nom du repas"><input id="ni" placeholder="Ingrédients, séparés par des virgules"><div class="chips" style="margin-bottom:8px">'+cats.map(function(c){return'<button type="button" class="chip'+(ec.indexOf(c)>=0?" on":"")+'" data-c="'+esc(c)+'">'+esc(c)+'</button>'}).join("")+'</div><button class="p" id="add">'+(edit>=0?"Enregistrer":"Ajouter")+'</button>'+(edit>=0?' <button class="s" id="can">Annuler</button>':"")+'</div>';
+ var h='<h1>Mes idées de repas</h1><div class="card"><input id="nn" placeholder="Nom du repas"><input id="ni" placeholder="Ingrédients, séparés par des virgules"><div class="grid2"><div><div class="mu">Fréquence</div><select id="nf">'+FREQS.map(function(f){return'<option value="'+f.id+'"'+(ef===f.id?" selected":"")+'>'+f.label+'</option>'}).join("")+'</select></div><div><div class="mu">Saison</div><select id="ns">'+SEASONS.map(function(s){return'<option value="'+esc(s)+'"'+(es===s?" selected":"")+'>'+esc(s)+'</option>'}).join("")+'</select></div></div><div class="chips" style="margin-bottom:8px">'+cats.map(function(c){return'<button type="button" class="chip'+(ec.indexOf(c)>=0?" on":"")+'" data-c="'+esc(c)+'">'+esc(c)+'</button>'}).join("")+'</div><button class="p" id="add">'+(edit>=0?"Enregistrer":"Ajouter")+'</button>'+(edit>=0?' <button class="s" id="can">Annuler</button>':"")+'</div>';
  D.meals.forEach(function(m,k){
-  h+='<div class="card"><div class="row"><b>'+esc(m.n)+'</b><span><button class="s" data-e="'+k+'">Modifier</button> <button class="s" data-d="'+k+'">Suppr.</button></span></div><div class="mu">'+m.i.map(esc).join(", ")+'</div>'+((m.c||[]).length?'<div class="mu" style="margin-top:4px">🏷 '+m.c.map(esc).join(" · ")+'</div>':"")+'</div>'});
+  var fr=freqObj(m.freq);
+  var meta=[fr.label,m.season||"Toute l'année"];
+  h+='<div class="card"><div class="row"><b>'+esc(m.n)+'</b><span><button class="s" data-e="'+k+'">Modifier</button> <button class="s" data-d="'+k+'">Suppr.</button></span></div><div class="mu">'+m.i.map(esc).join(", ")+'</div><div class="mu" style="margin-top:4px">⭐ '+esc(meta.join(" · "))+((m.c||[]).length?' · 🏷 '+m.c.map(esc).join(" · "):"")+'</div></div>';
+ });
  h+='<details class="card"><summary>Gérer les catégories</summary><div style="margin-top:10px"><input id="newCat" placeholder="Nouvelle catégorie (ex. Batch, Sans porc)"><button class="p" id="addCat">Ajouter la catégorie</button></div><div style="margin-top:10px">'+managed.map(function(c,idx){return'<div class="cat-row"><span>'+esc(c)+'</span><span><button class="s" data-ren="'+idx+'">Renommer</button> <button class="s" data-delcat="'+idx+'">Suppr.</button></span></div>'}).join("")+'</div></details>';
  h+='<details class="card"><summary>Sauvegarde</summary><p class="mu">Copie ce texte pour sauvegarder, ou colle-en un autre puis valide pour restaurer.</p><textarea id="bk" rows="4">'+esc(JSON.stringify(D))+'</textarea><button class="s" id="rest">Restaurer</button></details>';
  var el=document.getElementById("t-repas");el.innerHTML=h;
- if(edit>=0){document.getElementById("nn").value=D.meals[edit].n;document.getElementById("ni").value=D.meals[edit].i.join(", ")}
+ if(edit>=0){
+  document.getElementById("nn").value=D.meals[edit].n;
+  document.getElementById("ni").value=D.meals[edit].i.join(", ");
+ }
+ document.getElementById("nf").onchange=function(){ef=this.value};
+ document.getElementById("ns").onchange=function(){es=this.value};
  document.getElementById("add").onclick=function(){
   var n=document.getElementById("nn").value.trim(),i=document.getElementById("ni").value.split(",").map(norm).filter(Boolean);
-  if(!n)return;var m={n:n,i:i,c:ec.slice()};if(edit>=0)D.meals[edit]=m;else D.meals.push(m);edit=-1;ec=[];save();render()};
- var c=document.getElementById("can");if(c)c.onclick=function(){edit=-1;ec=[];render()};
+  if(!n)return;
+  var m={n:n,i:i,c:ec.slice(),freq:ef,season:es};
+  if(edit>=0)D.meals[edit]=m;else D.meals.push(m);
+  edit=-1;ec=[];ef="normal";es="Toute l'année";save();render();
+ };
+ var c=document.getElementById("can");if(c)c.onclick=function(){edit=-1;ec=[];ef="normal";es="Toute l'année";render()};
  el.querySelectorAll("[data-c]").forEach(function(b){b.onclick=function(){var x=b.dataset.c,k=ec.indexOf(x);if(k>=0)ec.splice(k,1);else ec.push(x);b.classList.toggle("on")}});
- el.querySelectorAll("[data-e]").forEach(function(b){b.onclick=function(){edit=+b.dataset.e;ec=(D.meals[edit].c||[]).slice();render();window.scrollTo(0,0)}});
+ el.querySelectorAll("[data-e]").forEach(function(b){b.onclick=function(){
+  edit=+b.dataset.e;var m=normalizeMeal(D.meals[edit]);
+  ec=(m.c||[]).slice();ef=m.freq;es=m.season;render();window.scrollTo(0,0);
+ }});
  el.querySelectorAll("[data-d]").forEach(function(b){b.onclick=function(){var k=+b.dataset.d;D.meals.splice(k,1);Object.keys(D.plan).forEach(function(d){if(D.plan[d]==k)delete D.plan[d];else if(D.plan[d]>k)D.plan[d]--});save();render()}});
  document.getElementById("addCat").onclick=function(){
   var name=document.getElementById("newCat").value.trim();
@@ -192,6 +237,7 @@ function renderRepas(){
  }});
  document.getElementById("rest").onclick=function(){try{var x=JSON.parse(document.getElementById("bk").value);if(x.meals){normalizeData(x);D=x;save();render()}}catch(e){}};
 }
+
 function renderPlan(){
  var h='<h1>Planning de la semaine</h1>';
  JOURS.forEach(function(j,k){
@@ -202,6 +248,7 @@ function renderPlan(){
  var el=document.getElementById("t-plan");el.innerHTML=h;
  el.querySelectorAll("select").forEach(function(s){s.onchange=function(){if(s.value==="")delete D.plan[s.dataset.j];else D.plan[s.dataset.j]=+s.value;save();renderPlan()}});
 }
+
 function renderFrigo(){
  var ings=allIngs();
  var h='<h1>Qu’est-ce que j’ai ?</h1><div class="card"><p class="mu" style="margin-top:0">Touche les ingrédients que tu as.</p><div class="chips">'+ings.map(function(x){return'<button class="chip'+(D.fridge.indexOf(x)>=0?" on":"")+'" data-x="'+esc(x)+'">'+esc(x)+'</button>'}).join("")+'</div></div>';
@@ -210,21 +257,63 @@ function renderFrigo(){
  var el=document.getElementById("t-frigo");el.innerHTML=h;
  el.querySelectorAll("[data-x]").forEach(function(b){b.onclick=function(){var x=b.dataset.x,k=D.fridge.indexOf(x);if(k>=0)D.fridge.splice(k,1);else D.fridge.push(x);save();renderFrigo()}});
 }
-var hf="",pick=-1,onlyOk=false;
-function pool(){return D.meals.map(function(m,k){return k}).filter(function(k){var m=D.meals[k];if(hf&&(m.c||[]).indexOf(hf)<0)return false;if(onlyOk&&m.i.some(function(x){return D.fridge.indexOf(x)<0}))return false;return true})}
-function rnd(a){return a[Math.floor(Math.random()*a.length)]}
+
+var hf="",seasonMode="auto",pick=-1,onlyOk=false;
+function activeSeason(){return seasonMode==="auto"?currentSeason():seasonMode}
+function mealWeight(m){
+  var base=freqObj(m.freq).weight;
+  var target=activeSeason();
+  if(target==="Toutes")return base;
+  var s=m.season||"Toute l'année";
+  if(s===target)return base*3;
+  if(s==="Toute l'année")return base*1.2;
+  return base*0.25;
+}
+function pool(){
+  return D.meals.map(function(m,k){return k}).filter(function(k){
+    var m=D.meals[k];
+    if(hf&&(m.c||[]).indexOf(hf)<0)return false;
+    if(onlyOk&&m.i.some(function(x){return D.fridge.indexOf(x)<0}))return false;
+    return true;
+  });
+}
+function weightedRnd(indices){
+  if(!indices.length)return -1;
+  var weights=indices.map(function(k){return Math.max(0.05,mealWeight(D.meals[k]))});
+  var total=weights.reduce(function(a,b){return a+b},0);
+  var r=Math.random()*total;
+  for(var i=0;i<indices.length;i++){r-=weights[i];if(r<=0)return indices[i]}
+  return indices[indices.length-1];
+}
+
 function renderHasard(){
- var p=pool(),cats=getFilterCats();
- var h='<h1>Tirage au sort</h1><div class="card"><div class="chips">'+[""].concat(cats).map(function(c){return'<button class="chip'+(hf===c?" on":"")+'" data-f="'+esc(c)+'">'+(c?esc(c):"Toutes")+'</button>'}).join("")+'</div><label class="mu" style="display:block;margin:10px 0"><input type="checkbox" id="ok" style="width:auto;margin:0 6px 0 0"'+(onlyOk?" checked":"")+'>Seulement ce que je peux faire avec mon frigo</label><button class="p" id="go">🎲 Tirer au sort</button> <button class="s" id="fill">Remplir les jours vides</button><p class="mu" style="margin-bottom:0">'+p.length+' repas possible'+(p.length>1?'s':'')+'</p></div>';
+ var p=pool(),cats=getFilterCats(),curS=activeSeason();
+ var h='<h1>Tirage au sort</h1><div class="card"><div class="chips">'+[""].concat(cats).map(function(c){return'<button class="chip'+(hf===c?" on":"")+'" data-f="'+esc(c)+'">'+(c?esc(c):"Toutes")+'</button>'}).join("")+'</div><div style="margin-top:10px"><div class="mu">Priorité saison (actuelle : '+esc(currentSeason())+')</div><select id="sm">'+["auto","Été","Hiver","Toutes"].map(function(v){return'<option value="'+esc(v)+'"'+(seasonMode===v?" selected":"")+'>'+(v==="auto"?"Auto ("+currentSeason()+")":v)+'</option>'}).join("")+'</select></div><label class="mu" style="display:block;margin:6px 0 10px"><input type="checkbox" id="ok" style="width:auto;margin:0 6px 0 0"'+(onlyOk?" checked":"")+'>Seulement ce que je peux faire avec mon frigo</label><div class="chips"><button class="p" id="go">🎲 Tirer au sort</button><button class="s" id="fill">Remplir jours vides</button><button class="s" id="genWeek">Générer la semaine</button></div><p class="mu" style="margin-bottom:0">'+p.length+' repas possible'+(p.length>1?'s':'')+' · priorité '+esc(curS)+'</p></div>';
  if(pick===-2)h+='<div class="card">Aucun repas ne correspond à ces critères.</div>';
- else if(pick>=0&&D.meals[pick]){var m=D.meals[pick];h+='<div class="card"><div style="font-size:20px;font-weight:700">'+esc(m.n)+'</div><div class="mu">'+m.i.map(esc).join(", ")+'</div>'+((m.c||[]).length?'<div class="mu">🏷 '+m.c.map(esc).join(" · ")+'</div>':"")+'<div style="margin-top:10px"><select id="dj">'+JOURS.map(function(j,k){return'<option value="'+k+'">'+j+'</option>'}).join("")+'</select><button class="p" id="ap">Mettre au planning</button></div></div>';}
+ else if(pick>=0&&D.meals[pick]){
+  var m=normalizeMeal(D.meals[pick]);
+  h+='<div class="card"><div style="font-size:20px;font-weight:700">'+esc(m.n)+'</div><div class="mu">'+m.i.map(esc).join(", ")+'</div><div class="mu">⭐ '+esc(freqObj(m.freq).label)+' · '+esc(m.season)+((m.c||[]).length?' · 🏷 '+m.c.map(esc).join(" · "):"")+'</div><div style="margin-top:10px"><select id="dj">'+JOURS.map(function(j,k){return'<option value="'+k+'">'+j+'</option>'}).join("")+'</select><button class="p" id="ap">Mettre au planning</button></div></div>';
+ }
  var el=document.getElementById("t-hasard");el.innerHTML=h;
  el.querySelectorAll("[data-f]").forEach(function(b){b.onclick=function(){hf=b.dataset.f;pick=-1;renderHasard()}});
+ document.getElementById("sm").onchange=function(){seasonMode=this.value;renderHasard()};
  document.getElementById("ok").onchange=function(){onlyOk=this.checked;pick=-1;renderHasard()};
- document.getElementById("go").onclick=function(){var q=pool();if(!q.length){pick=-2}else{var r=q.filter(function(k){return k!==pick});pick=rnd(r.length?r:q)}renderHasard()};
- document.getElementById("fill").onclick=function(){var q=pool();if(!q.length){pick=-2;renderHasard();return}var used=[];JOURS.forEach(function(j,k){if(D.plan[k]===undefined){var r=q.filter(function(x){return used.indexOf(x)<0});var c=rnd(r.length?r:q);used.push(c);D.plan[k]=c}});save();tab="plan";render()};
+ document.getElementById("go").onclick=function(){var q=pool();if(!q.length){pick=-2}else{var r=q.filter(function(k){return k!==pick});pick=weightedRnd(r.length?r:q)}renderHasard()};
+ document.getElementById("fill").onclick=function(){
+  var q=pool();if(!q.length){pick=-2;renderHasard();return}
+  var used=[];
+  JOURS.forEach(function(j,k){if(D.plan[k]===undefined){var r=q.filter(function(x){return used.indexOf(x)<0});var c=weightedRnd(r.length?r:q);used.push(c);D.plan[k]=c}});
+  save();tab="plan";render();
+ };
+ document.getElementById("genWeek").onclick=function(){
+  var q=pool();if(!q.length){pick=-2;renderHasard();return}
+  var used=[],nextPlan={};
+  JOURS.forEach(function(j,k){var r=q.filter(function(x){return used.indexOf(x)<0});var c=weightedRnd(r.length?r:q);used.push(c);nextPlan[k]=c});
+  D.plan=nextPlan;save();tab="plan";render();
+ };
  var ap=document.getElementById("ap");if(ap)ap.onclick=function(){D.plan[+document.getElementById("dj").value]=pick;save();tab="plan";render()};
 }
+
 function render(){
  ["repas","plan","frigo","hasard"].forEach(function(t){document.getElementById("t-"+t).className=t==tab?"":"hide"});
  nav();if(tab=="repas")renderRepas();else if(tab=="plan")renderPlan();else if(tab=="frigo")renderFrigo();else renderHasard();
