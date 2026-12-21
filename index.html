@@ -21,11 +21,11 @@ nav button{flex:1;padding:14px 0;border:0;background:none;color:var(--mu);font-s
 nav button.on{color:var(--ac);font-weight:700}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
 input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;margin-bottom:8px}
-button.p{background:var(--ac);color:var(--acx);border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:600}
-button.s{background:none;border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:6px 10px;font:inherit;font-size:14px}
+button.p{background:var(--ac);color:var(--acx);border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer}
+button.s{background:none;border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:6px 10px;font:inherit;font-size:14px;cursor:pointer}
 .mu{color:var(--mu);font-size:14px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{padding:6px 10px;border-radius:16px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:14px}
+.chip{padding:6px 10px;border-radius:16px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:14px;cursor:pointer}
 .chip.on{background:var(--ac);color:var(--acx);border-color:var(--ac)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -34,6 +34,10 @@ button.s{background:none;border:1px solid var(--bd);color:var(--tx);border-radiu
 #stbar{display:flex;justify-content:center;align-items:center;gap:8px;font-size:12px;padding:4px 0}
 .cat-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}
 .cat-row:last-child{border-bottom:0}
+details.meal-card summary{list-style:none;cursor:pointer}
+details.meal-card summary::-webkit-details-marker{display:none}
+.meal-body{margin-top:10px;padding-top:10px;border-top:1px solid var(--bd)}
+.recipe-notes{white-space:pre-wrap;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px;margin-top:6px;font-size:14px}
 </style>
 </head>
 <body>
@@ -58,9 +62,9 @@ var FREQS=[
 var SEASONS=["Toute l'année","Été","Hiver"];
 var D={
   meals:[
-    {n:"Pâtes tomate-basilic",i:["pâtes","tomates","basilic","ail"],c:["Rapide","Féculents"],freq:"frequent",season:"Été"},
-    {n:"Omelette aux champignons",i:["œufs","champignons","beurre"],c:["Rapide","Végé"],freq:"normal",season:"Toute l'année"},
-    {n:"Riz sauté aux légumes",i:["riz","carottes","courgette","sauce soja","œufs"],c:["Végé"],freq:"normal",season:"Toute l'année"}
+    {n:"Pâtes tomate-basilic",i:["pâtes","tomates","basilic","ail"],c:["Rapide","Féculents"],freq:"frequent",season:"Été",notes:""},
+    {n:"Omelette aux champignons",i:["œufs","champignons","beurre"],c:["Rapide","Végé"],freq:"normal",season:"Toute l'année",notes:""},
+    {n:"Riz sauté aux légumes",i:["riz","carottes","courgette","sauce soja","œufs"],c:["Végé"],freq:"normal",season:"Toute l'année",notes:""}
   ],
   cats:DEFAULT_CATS.slice(),
   plan:{},
@@ -75,7 +79,6 @@ function ingKey(raw){
   var s=stripAccents(String(raw||"").toLowerCase()).replace(/\s+/g," ").trim();
   if(!s)return"";
   if(s==="oeuf"||s==="oeufs")return"oeuf";
-  // Singulier simple pour les mots courants (évite de casser "riz", "couscous", "ananas", "mais")
   if(s.length>4&&!/(us|is|as|os|ox)$/.test(s)){
     if(/aux$/.test(s))s=s.replace(/aux$/,"al");
     else if(/eux$/.test(s))s=s.replace(/eux$/,"eu");
@@ -98,7 +101,6 @@ function buildIngDict(){
   Object.keys(counts).forEach(function(k){
     var entries=Object.keys(counts[k]).sort(function(a,b){
       if(counts[k][b]!==counts[k][a])return counts[k][b]-counts[k][a];
-      // Préfère "œufs" si présent, sinon forme la plus courte
       if(k==="oeuf"){
         if(a==="œufs")return -1;
         if(b==="œufs")return 1;
@@ -134,7 +136,7 @@ function freqObj(id){
   return FREQS[1];
 }
 function normalizeMeal(m){
-  if(!m||typeof m!=="object")return{n:"Repas",i:[],c:[],freq:"normal",season:"Toute l'année"};
+  if(!m||typeof m!=="object")return{n:"Repas",i:[],c:[],freq:"normal",season:"Toute l'année",notes:""};
   if(!Array.isArray(m.i))m.i=[];
   var seen={},cleanI=[];
   m.i.forEach(function(x){
@@ -146,6 +148,7 @@ function normalizeMeal(m){
   if(!Array.isArray(m.c))m.c=[];
   if(!FREQS.some(function(f){return f.id===m.freq}))m.freq="normal";
   if(SEASONS.indexOf(m.season)<0)m.season="Toute l'année";
+  if(typeof m.notes!=="string")m.notes="";
   return m;
 }
 function normalizeData(x){
@@ -163,7 +166,8 @@ function normalizeData(x){
 try{var s=localStorage.getItem(KEY);if(s){var parsed=JSON.parse(s);normalizeData(parsed);if(parsed&&parsed.meals)D=parsed}}catch(e){}
 normalizeData(D);
 
-var tab="repas",edit=-1,ec=[],ef="normal",es="Toute l'année";
+var tab="repas",repasView="list",edit=-1,ec=[],ef="normal",es="Toute l'année",en="";
+var listSearch="",listCat="",listSeason="",listFreq="";
 
 function getCats(){
   var seen={},out=[];
@@ -245,68 +249,162 @@ function nav(){
   b.onclick=function(){tab=t[0];render()};n.appendChild(b)});
 }
 
+function resetForm(){
+  edit=-1;ec=[];ef="normal";es="Toute l'année";en="";
+}
+
+function renderRepasForm(el){
+  var cats=getFilterCats();
+  var title=edit>=0?"Modifier le repas":"Ajouter un repas";
+  var h='<div class="row" style="margin-bottom:8px"><h1 style="margin:0">'+title+'</h1><button class="s" id="backList">← Retour</button></div>';
+  h+='<div class="card">';
+  h+='<input id="nn" placeholder="Nom du repas">';
+  h+='<input id="ni" placeholder="Ingrédients, séparés par des virgules">';
+  h+='<div class="mu" style="margin-bottom:4px">Recette / notes (optionnel)</div>';
+  h+='<textarea id="nnotes" rows="4" placeholder="Étapes, temps de cuisson, astuces…"></textarea>';
+  h+='<div class="grid2"><div><div class="mu">Fréquence</div><select id="nf">'+FREQS.map(function(f){return'<option value="'+f.id+'"'+(ef===f.id?" selected":"")+'>'+f.label+'</option>'}).join("")+'</select></div><div><div class="mu">Saison</div><select id="ns">'+SEASONS.map(function(s){return'<option value="'+esc(s)+'"'+(es===s?" selected":"")+'>'+esc(s)+'</option>'}).join("")+'</select></div></div>';
+  h+='<div class="mu" style="margin-bottom:4px">Catégories</div>';
+  h+='<div class="chips" style="margin-bottom:10px">'+cats.map(function(c){return'<button type="button" class="chip'+(ec.indexOf(c)>=0?" on":"")+'" data-c="'+esc(c)+'">'+esc(c)+'</button>'}).join("")+'</div>';
+  h+='<button class="p" id="add">'+(edit>=0?"Enregistrer":"Ajouter")+'</button> <button class="s" id="can">Annuler</button>';
+  h+='</div>';
+  el.innerHTML=h;
+
+  if(edit>=0){
+    document.getElementById("nn").value=D.meals[edit].n;
+    document.getElementById("ni").value=D.meals[edit].i.join(", ");
+    document.getElementById("nnotes").value=D.meals[edit].notes||"";
+  } else {
+    document.getElementById("nnotes").value=en||"";
+  }
+  document.getElementById("nf").onchange=function(){ef=this.value};
+  document.getElementById("ns").onchange=function(){es=this.value};
+  document.getElementById("nnotes").oninput=function(){en=this.value};
+  document.getElementById("backList").onclick=function(){resetForm();repasView="list";render()};
+  document.getElementById("can").onclick=function(){resetForm();repasView="list";render()};
+  el.querySelectorAll("[data-c]").forEach(function(b){b.onclick=function(){var x=b.dataset.c,k=ec.indexOf(x);if(k>=0)ec.splice(k,1);else ec.push(x);b.classList.toggle("on")}});
+  document.getElementById("add").onclick=function(){
+    var n=document.getElementById("nn").value.trim();
+    var rawList=document.getElementById("ni").value.split(",").map(norm).filter(Boolean);
+    var seen={},i=[];
+    rawList.forEach(function(x){var k=ingKey(x);if(k&&!seen[k]){seen[k]=1;i.push(x)}});
+    var notes=document.getElementById("nnotes").value.trim();
+    if(!n)return;
+    var m={n:n,i:i,c:ec.slice(),freq:ef,season:es,notes:notes};
+    if(edit>=0)D.meals[edit]=m;else D.meals.push(m);
+    normalizeFridge();
+    resetForm();repasView="list";save();render();
+  };
+}
+
+function renderRepasList(el){
+  var cats=getFilterCats();
+  var managed=getCats();
+  var q=stripAccents(listSearch.toLowerCase().trim());
+
+  var filtered=D.meals.map(function(m,k){return{m:m,k:k}}).filter(function(item){
+    var m=item.m;
+    if(listCat&&(m.c||[]).indexOf(listCat)<0)return false;
+    if(listSeason&&(m.season||"Toute l'année")!==listSeason)return false;
+    if(listFreq&&(m.freq||"normal")!==listFreq)return false;
+    if(q){
+      var hay=stripAccents((m.n+" "+(m.i||[]).join(" ")+" "+(m.notes||"")).toLowerCase());
+      if(hay.indexOf(q)<0)return false;
+    }
+    return true;
+  });
+
+  var h='<div class="row" style="margin-bottom:8px"><h1 style="margin:0">Mes repas ('+filtered.length+')</h1><button class="p" id="openAdd">+ Ajouter</button></div>';
+  h+='<div class="card">';
+  h+='<input id="ls" placeholder="Rechercher un repas ou un ingrédient…" value="'+esc(listSearch)+'">';
+  h+='<div class="grid2">';
+  h+='<select id="lfcat"><option value="">Toutes catégories</option>'+cats.map(function(c){return'<option value="'+esc(c)+'"'+(listCat===c?" selected":"")+'>'+esc(c)+'</option>'}).join("")+'</select>';
+  h+='<select id="lfsea"><option value="">Toutes saisons</option>'+SEASONS.map(function(s){return'<option value="'+esc(s)+'"'+(listSeason===s?" selected":"")+'>'+esc(s)+'</option>'}).join("")+'</select>';
+  h+='</div>';
+  h+='<select id="lffreq"><option value="">Toutes fréquences</option>'+FREQS.map(function(f){return'<option value="'+f.id+'"'+(listFreq===f.id?" selected":"")+'>'+f.label+'</option>'}).join("")+'</select>';
+  if(listSearch||listCat||listSeason||listFreq){
+    h+='<button class="s" id="clearFilters">Réinitialiser les filtres</button>';
+  }
+  h+='</div>';
+
+  if(!filtered.length){
+    h+='<div class="card mu">Aucun repas ne correspond à ces filtres.</div>';
+  } else {
+    filtered.forEach(function(item){
+      var m=item.m,k=item.k;
+      var fr=freqObj(m.freq);
+      var meta=[fr.label,m.season||"Toute l'année"];
+      h+='<details class="card meal-card">';
+      h+='<summary><div class="row"><b>'+esc(m.n)+'</b><span class="mu">'+(m.notes?'📖 ':'')+'▾</span></div>';
+      h+='<div class="mu" style="margin-top:2px">⭐ '+esc(meta.join(" · "))+((m.c||[]).length?' · 🏷 '+m.c.map(esc).join(" · "):"")+'</div></summary>';
+      h+='<div class="meal-body">';
+      h+='<div class="mu"><b>Ingrédients :</b> '+(m.i.length?m.i.map(esc).join(", "):"aucun")+'</div>';
+      if(m.notes){
+        h+='<div class="recipe-notes">'+esc(m.notes)+'</div>';
+      }
+      h+='<div class="chips" style="margin-top:10px"><button class="s" data-e="'+k+'">Modifier</button><button class="s" data-d="'+k+'">Suppr.</button></div>';
+      h+='</div></details>';
+    });
+  }
+
+  h+='<details class="card"><summary>Gérer les catégories</summary><div style="margin-top:10px"><input id="newCat" placeholder="Nouvelle catégorie (ex. Batch, Sans porc)"><button class="p" id="addCat">Ajouter la catégorie</button></div><div style="margin-top:10px">'+managed.map(function(c,idx){return'<div class="cat-row"><span>'+esc(c)+'</span><span><button class="s" data-ren="'+idx+'">Renommer</button> <button class="s" data-delcat="'+idx+'">Suppr.</button></span></div>'}).join("")+'</div></details>';
+  h+='<details class="card"><summary>Sauvegarde</summary><p class="mu">Copie ce texte pour sauvegarder, ou colle-en un autre puis valide pour restaurer.</p><textarea id="bk" rows="4">'+esc(JSON.stringify(D))+'</textarea><button class="s" id="rest">Restaurer</button></details>';
+
+  el.innerHTML=h;
+
+  document.getElementById("openAdd").onclick=function(){resetForm();repasView="form";render();window.scrollTo(0,0)};
+  document.getElementById("ls").oninput=function(){listSearch=this.value;var pos=this.selectionStart;renderRepasList(el);var inp=document.getElementById("ls");if(inp){inp.focus();inp.setSelectionRange(pos,pos)}};
+  document.getElementById("lfcat").onchange=function(){listCat=this.value;renderRepasList(el)};
+  document.getElementById("lfsea").onchange=function(){listSeason=this.value;renderRepasList(el)};
+  document.getElementById("lffreq").onchange=function(){listFreq=this.value;renderRepasList(el)};
+  var cf=document.getElementById("clearFilters");if(cf)cf.onclick=function(){listSearch="";listCat="";listSeason="";listFreq="";renderRepasList(el)};
+
+  el.querySelectorAll("[data-e]").forEach(function(b){b.onclick=function(ev){
+    ev.stopPropagation();
+    edit=+b.dataset.e;var m=normalizeMeal(D.meals[edit]);
+    ec=(m.c||[]).slice();ef=m.freq;es=m.season;en=m.notes||"";
+    repasView="form";render();window.scrollTo(0,0);
+  }});
+  el.querySelectorAll("[data-d]").forEach(function(b){b.onclick=function(ev){
+    ev.stopPropagation();
+    var k=+b.dataset.d;
+    D.meals.splice(k,1);
+    Object.keys(D.plan).forEach(function(d){if(D.plan[d]==k)delete D.plan[d];else if(D.plan[d]>k)D.plan[d]--});
+    save();render();
+  }});
+  document.getElementById("addCat").onclick=function(){
+    var name=document.getElementById("newCat").value.trim();
+    if(!name)return;
+    var list=getCats();
+    if(list.some(function(x){return x.toLowerCase()===name.toLowerCase()}))return;
+    list.push(name);D.cats=list;save();render();
+  };
+  el.querySelectorAll("[data-ren]").forEach(function(b){b.onclick=function(){
+    var idx=+b.dataset.ren,list=getCats(),oldName=list[idx];
+    var next=prompt("Nouveau nom pour « "+oldName+" » :",oldName);
+    if(next===null)return;
+    next=next.trim();if(!next||next===oldName)return;
+    list[idx]=next;D.cats=list;
+    D.meals.forEach(function(m){if(Array.isArray(m.c))m.c=m.c.map(function(x){return x===oldName?next:x})});
+    ec=ec.map(function(x){return x===oldName?next:x});
+    if(hf===oldName)hf=next;
+    if(listCat===oldName)listCat=next;
+    save();render();
+  }});
+  el.querySelectorAll("[data-delcat]").forEach(function(b){b.onclick=function(){
+    var idx=+b.dataset.delcat,list=getCats(),removed=list[idx];
+    list.splice(idx,1);D.cats=list;
+    ec=ec.filter(function(x){return x!==removed});
+    if(hf===removed)hf="";
+    if(listCat===removed)listCat="";
+    save();render();
+  }});
+  document.getElementById("rest").onclick=function(){try{var x=JSON.parse(document.getElementById("bk").value);if(x.meals){normalizeData(x);D=x;save();render()}}catch(e){}};
+}
+
 function renderRepas(){
- var cats=getFilterCats();
- var managed=getCats();
- var h='<h1>Mes idées de repas</h1><div class="card"><input id="nn" placeholder="Nom du repas"><input id="ni" placeholder="Ingrédients, séparés par des virgules"><div class="grid2"><div><div class="mu">Fréquence</div><select id="nf">'+FREQS.map(function(f){return'<option value="'+f.id+'"'+(ef===f.id?" selected":"")+'>'+f.label+'</option>'}).join("")+'</select></div><div><div class="mu">Saison</div><select id="ns">'+SEASONS.map(function(s){return'<option value="'+esc(s)+'"'+(es===s?" selected":"")+'>'+esc(s)+'</option>'}).join("")+'</select></div></div><div class="chips" style="margin-bottom:8px">'+cats.map(function(c){return'<button type="button" class="chip'+(ec.indexOf(c)>=0?" on":"")+'" data-c="'+esc(c)+'">'+esc(c)+'</button>'}).join("")+'</div><button class="p" id="add">'+(edit>=0?"Enregistrer":"Ajouter")+'</button>'+(edit>=0?' <button class="s" id="can">Annuler</button>':"")+'</div>';
- D.meals.forEach(function(m,k){
-  var fr=freqObj(m.freq);
-  var meta=[fr.label,m.season||"Toute l'année"];
-  h+='<div class="card"><div class="row"><b>'+esc(m.n)+'</b><span><button class="s" data-e="'+k+'">Modifier</button> <button class="s" data-d="'+k+'">Suppr.</button></span></div><div class="mu">'+m.i.map(esc).join(", ")+'</div><div class="mu" style="margin-top:4px">⭐ '+esc(meta.join(" · "))+((m.c||[]).length?' · 🏷 '+m.c.map(esc).join(" · "):"")+'</div></div>';
- });
- h+='<details class="card"><summary>Gérer les catégories</summary><div style="margin-top:10px"><input id="newCat" placeholder="Nouvelle catégorie (ex. Batch, Sans porc)"><button class="p" id="addCat">Ajouter la catégorie</button></div><div style="margin-top:10px">'+managed.map(function(c,idx){return'<div class="cat-row"><span>'+esc(c)+'</span><span><button class="s" data-ren="'+idx+'">Renommer</button> <button class="s" data-delcat="'+idx+'">Suppr.</button></span></div>'}).join("")+'</div></details>';
- h+='<details class="card"><summary>Sauvegarde</summary><p class="mu">Copie ce texte pour sauvegarder, ou colle-en un autre puis valide pour restaurer.</p><textarea id="bk" rows="4">'+esc(JSON.stringify(D))+'</textarea><button class="s" id="rest">Restaurer</button></details>';
- var el=document.getElementById("t-repas");el.innerHTML=h;
- if(edit>=0){
-  document.getElementById("nn").value=D.meals[edit].n;
-  document.getElementById("ni").value=D.meals[edit].i.join(", ");
- }
- document.getElementById("nf").onchange=function(){ef=this.value};
- document.getElementById("ns").onchange=function(){es=this.value};
- document.getElementById("add").onclick=function(){
-  var n=document.getElementById("nn").value.trim();
-  var rawList=document.getElementById("ni").value.split(",").map(norm).filter(Boolean);
-  var seen={},i=[];
-  rawList.forEach(function(x){var k=ingKey(x);if(k&&!seen[k]){seen[k]=1;i.push(x)}});
-  if(!n)return;
-  var m={n:n,i:i,c:ec.slice(),freq:ef,season:es};
-  if(edit>=0)D.meals[edit]=m;else D.meals.push(m);
-  normalizeFridge();
-  edit=-1;ec=[];ef="normal";es="Toute l'année";save();render();
- };
- var c=document.getElementById("can");if(c)c.onclick=function(){edit=-1;ec=[];ef="normal";es="Toute l'année";render()};
- el.querySelectorAll("[data-c]").forEach(function(b){b.onclick=function(){var x=b.dataset.c,k=ec.indexOf(x);if(k>=0)ec.splice(k,1);else ec.push(x);b.classList.toggle("on")}});
- el.querySelectorAll("[data-e]").forEach(function(b){b.onclick=function(){
-  edit=+b.dataset.e;var m=normalizeMeal(D.meals[edit]);
-  ec=(m.c||[]).slice();ef=m.freq;es=m.season;render();window.scrollTo(0,0);
- }});
- el.querySelectorAll("[data-d]").forEach(function(b){b.onclick=function(){var k=+b.dataset.d;D.meals.splice(k,1);Object.keys(D.plan).forEach(function(d){if(D.plan[d]==k)delete D.plan[d];else if(D.plan[d]>k)D.plan[d]--});save();render()}});
- document.getElementById("addCat").onclick=function(){
-  var name=document.getElementById("newCat").value.trim();
-  if(!name)return;
-  var list=getCats();
-  if(list.some(function(x){return x.toLowerCase()===name.toLowerCase()}))return;
-  list.push(name);D.cats=list;save();render();
- };
- el.querySelectorAll("[data-ren]").forEach(function(b){b.onclick=function(){
-  var idx=+b.dataset.ren,list=getCats(),oldName=list[idx];
-  var next=prompt("Nouveau nom pour « "+oldName+" » :",oldName);
-  if(next===null)return;
-  next=next.trim();if(!next||next===oldName)return;
-  list[idx]=next;D.cats=list;
-  D.meals.forEach(function(m){if(Array.isArray(m.c))m.c=m.c.map(function(x){return x===oldName?next:x})});
-  ec=ec.map(function(x){return x===oldName?next:x});
-  if(hf===oldName)hf=next;
-  save();render();
- }});
- el.querySelectorAll("[data-delcat]").forEach(function(b){b.onclick=function(){
-  var idx=+b.dataset.delcat,list=getCats(),removed=list[idx];
-  list.splice(idx,1);D.cats=list;
-  ec=ec.filter(function(x){return x!==removed});
-  if(hf===removed)hf="";
-  save();render();
- }});
- document.getElementById("rest").onclick=function(){try{var x=JSON.parse(document.getElementById("bk").value);if(x.meals){normalizeData(x);D=x;save();render()}}catch(e){}};
+  var el=document.getElementById("t-repas");
+  if(repasView==="form")renderRepasForm(el);
+  else renderRepasList(el);
 }
 
 function renderPlan(){
@@ -343,8 +441,7 @@ function renderFrigo(){
  var el=document.getElementById("t-frigo");el.innerHTML=h;
  el.querySelectorAll("[data-k]").forEach(function(b){b.onclick=function(){
   var k=b.dataset.k,label=b.dataset.l;
-  var next=[];
-  var had=false;
+  var next=[],had=false;
   (D.fridge||[]).forEach(function(x){
     if(ingKey(x)===k)had=true;
     else next.push(x);
@@ -390,7 +487,7 @@ function renderHasard(){
  if(pick===-2)h+='<div class="card">Aucun repas ne correspond à ces critères.</div>';
  else if(pick>=0&&D.meals[pick]){
   var m=normalizeMeal(D.meals[pick]);
-  h+='<div class="card"><div style="font-size:20px;font-weight:700">'+esc(m.n)+'</div><div class="mu">'+m.i.map(esc).join(", ")+'</div><div class="mu">⭐ '+esc(freqObj(m.freq).label)+' · '+esc(m.season)+((m.c||[]).length?' · 🏷 '+m.c.map(esc).join(" · "):"")+'</div><div style="margin-top:10px"><select id="dj">'+JOURS.map(function(j,k){return'<option value="'+k+'">'+j+'</option>'}).join("")+'</select><button class="p" id="ap">Mettre au planning</button></div></div>';
+  h+='<div class="card"><div style="font-size:20px;font-weight:700">'+esc(m.n)+'</div><div class="mu">'+m.i.map(esc).join(", ")+'</div><div class="mu">⭐ '+esc(freqObj(m.freq).label)+' · '+esc(m.season)+((m.c||[]).length?' · 🏷 '+m.c.map(esc).join(" · "):"")+'</div>'+(m.notes?'<div class="recipe-notes">'+esc(m.notes)+'</div>':'')+'<div style="margin-top:10px"><select id="dj">'+JOURS.map(function(j,k){return'<option value="'+k+'">'+j+'</option>'}).join("")+'</select><button class="p" id="ap">Mettre au planning</button></div></div>';
  }
  var el=document.getElementById("t-hasard");el.innerHTML=h;
  el.querySelectorAll("[data-f]").forEach(function(b){b.onclick=function(){hf=b.dataset.f;pick=-1;renderHasard()}});
