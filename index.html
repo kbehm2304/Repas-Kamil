@@ -31,6 +31,8 @@ button.s{background:none;border:1px solid var(--bd);color:var(--tx);border-radiu
 .miss{color:var(--wa);font-size:14px}
 .hide{display:none}
 #stbar{display:flex;justify-content:center;align-items:center;gap:8px;font-size:12px;padding:4px 0}
+.cat-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}
+.cat-row:last-child{border-bottom:0}
 </style>
 </head>
 <body>
@@ -45,10 +47,44 @@ button.s{background:none;border:1px solid var(--bd);color:var(--tx);border-radiu
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbwGfINd8W4USpA-PRkgfkUhpgGO1aoqQD3fSQ_kGtBmM9qKWCxl9jVhUlUimlK0EoJG/exec"; // <-- Colle ton URL Apps Script ici
 var KEY="repas-v1",JOURS=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
-var D={meals:[{n:"Pâtes tomate-basilic",i:["pâtes","tomates","basilic","ail"],c:["Rapide","Féculents"]},{n:"Omelette aux champignons",i:["œufs","champignons","beurre"],c:["Rapide","Végé"]},{n:"Riz sauté aux légumes",i:["riz","carottes","courgette","sauce soja","œufs"],c:["Végé"]}],plan:{},fridge:[],updatedAt:0};
-try{var s=localStorage.getItem(KEY);if(s)D=JSON.parse(s)}catch(e){}
+var DEFAULT_CATS=["Rapide","Végé","Viande","Poisson","Féculents","Mijoté"];
+var D={
+  meals:[
+    {n:"Pâtes tomate-basilic",i:["pâtes","tomates","basilic","ail"],c:["Rapide","Féculents"]},
+    {n:"Omelette aux champignons",i:["œufs","champignons","beurre"],c:["Rapide","Végé"]},
+    {n:"Riz sauté aux légumes",i:["riz","carottes","courgette","sauce soja","œufs"],c:["Végé"]}
+  ],
+  cats:DEFAULT_CATS.slice(),
+  plan:{},
+  fridge:[],
+  updatedAt:0
+};
+function normalizeData(x){
+  if(!x||typeof x!=="object")return;
+  if(!Array.isArray(x.meals))x.meals=[];
+  if(!Array.isArray(x.cats)||!x.cats.length)x.cats=DEFAULT_CATS.slice();
+  if(!x.plan||typeof x.plan!=="object")x.plan={};
+  if(!Array.isArray(x.fridge))x.fridge=[];
+  if(typeof x.updatedAt!=="number")x.updatedAt=0;
+  return x;
+}
+try{var s=localStorage.getItem(KEY);if(s){var parsed=JSON.parse(s);normalizeData(parsed);if(parsed&&parsed.meals)D=parsed}}catch(e){}
+normalizeData(D);
+
 var tab="repas",edit=-1,ec=[];
-var CATS=["Rapide","Végé","Viande","Poisson","Féculents","Mijoté"];
+
+function getCats(){
+  var seen={},out=[];
+  (D.cats||[]).forEach(function(c){var t=String(c||"").trim();if(t&&!seen[t.toLowerCase()]){seen[t.toLowerCase()]=1;out.push(t)}});
+  return out;
+}
+function getFilterCats(){
+  var base=getCats(),seen={};
+  base.forEach(function(c){seen[c.toLowerCase()]=1});
+  var extra=[];
+  D.meals.forEach(function(m){(m.c||[]).forEach(function(c){var t=String(c||"").trim();if(t&&!seen[t.toLowerCase()]){seen[t.toLowerCase()]=1;extra.push(t)}})});
+  return base.concat(extra);
+}
 
 function setSt(t){var e=document.getElementById("st");if(e)e.textContent=t}
 function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}}
@@ -60,6 +96,7 @@ async function pullRemote(){
     const res = await fetch(API_URL + "?t=" + Date.now());
     const remote = await res.json();
     if(remote && remote.meals && (remote.updatedAt||0) >= (D.updatedAt||0)){
+      normalizeData(remote);
       D = remote;
       saveLocal();
       var a=document.activeElement;
@@ -84,11 +121,13 @@ async function pushRemote(){
     });
     const out = await res.json();
     if(out.status === "conflict"){
+      normalizeData(out.data);
       D = out.data;
       saveLocal();
       render();
       setSt("↻ Modif distante récupérée");
     } else if(out.data){
+      normalizeData(out.data);
       D = out.data;
       saveLocal();
       setSt("🔗 Synchronisé");
@@ -110,9 +149,12 @@ function nav(){
   b.onclick=function(){tab=t[0];render()};n.appendChild(b)});
 }
 function renderRepas(){
- var h='<h1>Mes idées de repas</h1><div class="card"><input id="nn" placeholder="Nom du repas"><input id="ni" placeholder="Ingrédients, séparés par des virgules"><div class="chips" style="margin-bottom:8px">'+CATS.map(function(c){return'<button class="chip'+(ec.indexOf(c)>=0?" on":"")+'" data-c="'+c+'">'+c+'</button>'}).join("")+'</div><button class="p" id="add">'+(edit>=0?"Enregistrer":"Ajouter")+'</button>'+(edit>=0?' <button class="s" id="can">Annuler</button>':"")+'</div>';
+ var cats=getFilterCats();
+ var managed=getCats();
+ var h='<h1>Mes idées de repas</h1><div class="card"><input id="nn" placeholder="Nom du repas"><input id="ni" placeholder="Ingrédients, séparés par des virgules"><div class="chips" style="margin-bottom:8px">'+cats.map(function(c){return'<button type="button" class="chip'+(ec.indexOf(c)>=0?" on":"")+'" data-c="'+esc(c)+'">'+esc(c)+'</button>'}).join("")+'</div><button class="p" id="add">'+(edit>=0?"Enregistrer":"Ajouter")+'</button>'+(edit>=0?' <button class="s" id="can">Annuler</button>':"")+'</div>';
  D.meals.forEach(function(m,k){
   h+='<div class="card"><div class="row"><b>'+esc(m.n)+'</b><span><button class="s" data-e="'+k+'">Modifier</button> <button class="s" data-d="'+k+'">Suppr.</button></span></div><div class="mu">'+m.i.map(esc).join(", ")+'</div>'+((m.c||[]).length?'<div class="mu" style="margin-top:4px">🏷 '+m.c.map(esc).join(" · ")+'</div>':"")+'</div>'});
+ h+='<details class="card"><summary>Gérer les catégories</summary><div style="margin-top:10px"><input id="newCat" placeholder="Nouvelle catégorie (ex. Batch, Sans porc)"><button class="p" id="addCat">Ajouter la catégorie</button></div><div style="margin-top:10px">'+managed.map(function(c,idx){return'<div class="cat-row"><span>'+esc(c)+'</span><span><button class="s" data-ren="'+idx+'">Renommer</button> <button class="s" data-delcat="'+idx+'">Suppr.</button></span></div>'}).join("")+'</div></details>';
  h+='<details class="card"><summary>Sauvegarde</summary><p class="mu">Copie ce texte pour sauvegarder, ou colle-en un autre puis valide pour restaurer.</p><textarea id="bk" rows="4">'+esc(JSON.stringify(D))+'</textarea><button class="s" id="rest">Restaurer</button></details>';
  var el=document.getElementById("t-repas");el.innerHTML=h;
  if(edit>=0){document.getElementById("nn").value=D.meals[edit].n;document.getElementById("ni").value=D.meals[edit].i.join(", ")}
@@ -123,7 +165,32 @@ function renderRepas(){
  el.querySelectorAll("[data-c]").forEach(function(b){b.onclick=function(){var x=b.dataset.c,k=ec.indexOf(x);if(k>=0)ec.splice(k,1);else ec.push(x);b.classList.toggle("on")}});
  el.querySelectorAll("[data-e]").forEach(function(b){b.onclick=function(){edit=+b.dataset.e;ec=(D.meals[edit].c||[]).slice();render();window.scrollTo(0,0)}});
  el.querySelectorAll("[data-d]").forEach(function(b){b.onclick=function(){var k=+b.dataset.d;D.meals.splice(k,1);Object.keys(D.plan).forEach(function(d){if(D.plan[d]==k)delete D.plan[d];else if(D.plan[d]>k)D.plan[d]--});save();render()}});
- document.getElementById("rest").onclick=function(){try{var x=JSON.parse(document.getElementById("bk").value);if(x.meals){D=x;save();render()}}catch(e){}};
+ document.getElementById("addCat").onclick=function(){
+  var name=document.getElementById("newCat").value.trim();
+  if(!name)return;
+  var list=getCats();
+  if(list.some(function(x){return x.toLowerCase()===name.toLowerCase()}))return;
+  list.push(name);D.cats=list;save();render();
+ };
+ el.querySelectorAll("[data-ren]").forEach(function(b){b.onclick=function(){
+  var idx=+b.dataset.ren,list=getCats(),oldName=list[idx];
+  var next=prompt("Nouveau nom pour « "+oldName+" » :",oldName);
+  if(next===null)return;
+  next=next.trim();if(!next||next===oldName)return;
+  list[idx]=next;D.cats=list;
+  D.meals.forEach(function(m){if(Array.isArray(m.c))m.c=m.c.map(function(x){return x===oldName?next:x})});
+  ec=ec.map(function(x){return x===oldName?next:x});
+  if(hf===oldName)hf=next;
+  save();render();
+ }});
+ el.querySelectorAll("[data-delcat]").forEach(function(b){b.onclick=function(){
+  var idx=+b.dataset.delcat,list=getCats(),removed=list[idx];
+  list.splice(idx,1);D.cats=list;
+  ec=ec.filter(function(x){return x!==removed});
+  if(hf===removed)hf="";
+  save();render();
+ }});
+ document.getElementById("rest").onclick=function(){try{var x=JSON.parse(document.getElementById("bk").value);if(x.meals){normalizeData(x);D=x;save();render()}}catch(e){}};
 }
 function renderPlan(){
  var h='<h1>Planning de la semaine</h1>';
@@ -147,8 +214,8 @@ var hf="",pick=-1,onlyOk=false;
 function pool(){return D.meals.map(function(m,k){return k}).filter(function(k){var m=D.meals[k];if(hf&&(m.c||[]).indexOf(hf)<0)return false;if(onlyOk&&m.i.some(function(x){return D.fridge.indexOf(x)<0}))return false;return true})}
 function rnd(a){return a[Math.floor(Math.random()*a.length)]}
 function renderHasard(){
- var p=pool();
- var h='<h1>Tirage au sort</h1><div class="card"><div class="chips">'+[""].concat(CATS).map(function(c){return'<button class="chip'+(hf===c?" on":"")+'" data-f="'+c+'">'+(c||"Toutes")+'</button>'}).join("")+'</div><label class="mu" style="display:block;margin:10px 0"><input type="checkbox" id="ok" style="width:auto;margin:0 6px 0 0"'+(onlyOk?" checked":"")+'>Seulement ce que je peux faire avec mon frigo</label><button class="p" id="go">🎲 Tirer au sort</button> <button class="s" id="fill">Remplir les jours vides</button><p class="mu" style="margin-bottom:0">'+p.length+' repas possible'+(p.length>1?'s':'')+'</p></div>';
+ var p=pool(),cats=getFilterCats();
+ var h='<h1>Tirage au sort</h1><div class="card"><div class="chips">'+[""].concat(cats).map(function(c){return'<button class="chip'+(hf===c?" on":"")+'" data-f="'+esc(c)+'">'+(c?esc(c):"Toutes")+'</button>'}).join("")+'</div><label class="mu" style="display:block;margin:10px 0"><input type="checkbox" id="ok" style="width:auto;margin:0 6px 0 0"'+(onlyOk?" checked":"")+'>Seulement ce que je peux faire avec mon frigo</label><button class="p" id="go">🎲 Tirer au sort</button> <button class="s" id="fill">Remplir les jours vides</button><p class="mu" style="margin-bottom:0">'+p.length+' repas possible'+(p.length>1?'s':'')+'</p></div>';
  if(pick===-2)h+='<div class="card">Aucun repas ne correspond à ces critères.</div>';
  else if(pick>=0&&D.meals[pick]){var m=D.meals[pick];h+='<div class="card"><div style="font-size:20px;font-weight:700">'+esc(m.n)+'</div><div class="mu">'+m.i.map(esc).join(", ")+'</div>'+((m.c||[]).length?'<div class="mu">🏷 '+m.c.map(esc).join(" · ")+'</div>':"")+'<div style="margin-top:10px"><select id="dj">'+JOURS.map(function(j,k){return'<option value="'+k+'">'+j+'</option>'}).join("")+'</select><button class="p" id="ap">Mettre au planning</button></div></div>';}
  var el=document.getElementById("t-hasard");el.innerHTML=h;
